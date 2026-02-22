@@ -56,7 +56,8 @@ impl Bot {
         // Initialize Explorer
         let guild_id = config.system.guild_id.to_string();
         let channel_id = config.system.channel_id.to_string();
-        let explorer = Arc::new(Mutex::new(Explorer::new(client.clone(), database.clone(), guild_id, channel_id)));
+        let application_id = config.system.application_id.to_string();
+        let explorer = Arc::new(Mutex::new(Explorer::new(client.clone(), database.clone(), guild_id, channel_id, application_id)));
 
         // Initialize Optimizer
         let mut optimizer = Optimizer::new();
