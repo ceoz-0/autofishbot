@@ -12,6 +12,7 @@ pub struct Explorer {
     db: Arc<Database>, // Shared via Arc, not Mutex because Database methods take &self
     guild_id: String,
     channel_id: String,
+    application_id: String,
     known_commands: Vec<Value>, // Changed to Value to hold raw JSON
     target_commands: Vec<String>,
     current_command_index: usize,
@@ -38,12 +39,13 @@ enum ExplorerState {
 }
 
 impl Explorer {
-    pub fn new(client: Arc<DiscordClient>, db: Arc<Database>, guild_id: String, channel_id: String) -> Self {
+    pub fn new(client: Arc<DiscordClient>, db: Arc<Database>, guild_id: String, channel_id: String, application_id: String) -> Self {
         Self {
             client,
             db,
             guild_id,
             channel_id,
+            application_id,
             known_commands: Vec::new(),
             // Priority list of commands to explore
             target_commands: vec![
@@ -269,8 +271,7 @@ impl Explorer {
     }
 
     fn load_fallback_commands(&mut self) {
-        // Fallback IDs are dummies
-        let app_id = "574652751745777665".to_string();
+        let app_id = self.application_id.clone();
 
         let make_cmd = |name: &str, desc: &str, options: Option<Vec<Value>>| -> Value {
              serde_json::json!({
