@@ -20,7 +20,7 @@ lazy_static! {
 
     // Shop Item Pattern: "**Item Name** - $500", "**Item Name**: $500", "**Item Name** - **$500**"
     // Refined to handle colon separators and bold prices
-    static ref SHOP_ITEM_PATTERN: Regex = Regex::new(r"\*\*([^\*]+)\*\*\s*(?:-|:|–)\s*(?:\*\*)?\$([\d,]+)(?:\*\*)?").unwrap();
+    static ref SHOP_ITEM_PATTERN: Regex = Regex::new(r"\*\*([^\*]+)\*\*\s*(?:-|:|–|—)\s*(?:\*\*)?\$([\d,]+)(?:\*\*)?").unwrap();
 }
 
 #[derive(Debug)]
@@ -284,9 +284,7 @@ mod tests {
         // Variation 2: With Emojis and no bold on price
         let desc2 = "<:rod:123> **Plastic Rod** - $500\n<:rod:123> **Steel Rod** - $1,500";
         let items2 = parse_shop_embed(title, desc2, None);
-        // This fails with current regex if it strictly expects start of line or specific format
-        // Current regex: r"\*\*([^\*]+)\*\*\s+-\s+\$([\d,]+)"
-        // It doesn't anchor to start, so it might pass if format is " - $".
+        // Handled correctly as regex does not anchor to start of line
 
         // Variation 3: Price in bold
         let desc3 = "**Plastic Rod** - **$500**";
@@ -299,6 +297,10 @@ mod tests {
         // Variation 6: ID prefix
         let desc6 = "1. **Plastic Rod** - $500";
         let items6 = parse_shop_embed(title, desc6, None);
+
+        // Variation 7: Em-dash separator
+        let desc7 = "**Plastic Rod** — $500";
+        let items7 = parse_shop_embed(title, desc7, None);
 
         assert_eq!(items2.len(), 2, "Failed Variation 2");
         assert_eq!(items2[0].name, "Plastic Rod");
@@ -317,5 +319,9 @@ mod tests {
         assert_eq!(items6.len(), 1, "Failed Variation 6");
         assert_eq!(items6[0].name, "Plastic Rod");
         assert_eq!(items6[0].price, 500.0);
+
+        assert_eq!(items7.len(), 1, "Failed Variation 7");
+        assert_eq!(items7[0].name, "Plastic Rod");
+        assert_eq!(items7[0].price, 500.0);
     }
 }
