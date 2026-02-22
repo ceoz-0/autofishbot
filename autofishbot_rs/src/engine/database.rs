@@ -34,6 +34,21 @@ impl Database {
         Ok(db)
     }
 
+    async fn ensure_column_exists(&self, table: &str, column: &str, definition: &str) -> Result<()> {
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM pragma_table_info(?) WHERE name=?")
+            .bind(table)
+            .bind(column)
+            .fetch_one(&self.pool)
+            .await?;
+
+        if count == 0 {
+            info!("Adding missing column '{}' to table '{}' (manual migration)", column, table);
+            let query = format!("ALTER TABLE {} ADD COLUMN {} {}", table, column, definition);
+            sqlx::query(&query).execute(&self.pool).await?;
+        }
+        Ok(())
+    }
+
     async fn migrate(&self) -> Result<()> {
         // Fish Table: Stores discovered fish
         sqlx::query(
@@ -52,10 +67,7 @@ impl Database {
         .await?;
 
         // Ensure sell_value column exists (manual migration for existing dbs)
-        let _ = sqlx::query("ALTER TABLE fish ADD COLUMN sell_value REAL").execute(&self.pool).await;
-
-        // Ensure stats column exists for shop_items
-        let _ = sqlx::query("ALTER TABLE shop_items ADD COLUMN stats TEXT").execute(&self.pool).await;
+        self.ensure_column_exists("fish", "sell_value", "REAL").await?;
 
         // Catch History: Logs every fishing result
         sqlx::query(
@@ -125,6 +137,9 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
+        // Ensure stats column exists for shop_items (manual migration)
+        self.ensure_column_exists("shop_items", "stats", "TEXT").await?;
+
         // Game Entities: Generic storage for anything else (Buffs, Quests, etc found in lists)
         sqlx::query(
             r#"
@@ -158,7 +173,7 @@ impl Database {
         .await?;
 
         // Migration to add command_structure if missing
-        let _ = sqlx::query("ALTER TABLE command_registry ADD COLUMN command_structure TEXT").execute(&self.pool).await;
+        self.ensure_column_exists("command_registry", "command_structure", "TEXT").await?;
 
         // Biome Stats: Persistent learning for Optimizer
         sqlx::query(
