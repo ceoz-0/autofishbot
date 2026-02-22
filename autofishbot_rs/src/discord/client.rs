@@ -2,8 +2,9 @@ use anyhow::{Result, anyhow};
 use reqwest::{Client, Proxy};
 use serde_json::{json, Value};
 use crate::config::Config;
-use log::error;
+use log::{error, warn};
 use std::time::Duration;
+use tokio::time::sleep;
 use base64::{Engine as _, engine::general_purpose};
 
 pub struct DiscordClient {
@@ -162,28 +163,48 @@ impl DiscordClient {
         let super_properties_str = super_properties.to_string();
         let super_properties_base64 = general_purpose::STANDARD.encode(super_properties_str);
 
-        let res = self.client.post(url)
-            .header("Authorization", &self.token)
-            .header("x-super-properties", super_properties_base64)
-            .header("origin", "https://discord.com")
-            .header("referer", "https://discord.com/channels/@me") // Or specific channel
-            .json(&payload_value)
-            .send()
-            .await?;
+        let mut retries = 0;
+        const MAX_RETRIES: u32 = 3;
 
-        if !res.status().is_success() {
-             let status = res.status();
-             let text = res.text().await?;
-             // Handle 429
-             if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                 // Parse retry_after
-                 // For now just log
-                 error!("Rate limited: {}", text);
-             }
-             return Err(anyhow!("Failed to send command: {} - {}", status, text));
+        loop {
+            let res = self.client.post(url)
+                .header("Authorization", &self.token)
+                .header("x-super-properties", &super_properties_base64)
+                .header("origin", "https://discord.com")
+                .header("referer", "https://discord.com/channels/@me") // Or specific channel
+                .json(&payload_value)
+                .send()
+                .await?;
+
+            if res.status().is_success() {
+                return Ok(());
+            }
+
+            let status = res.status();
+            let text = res.text().await?;
+
+            // Handle 429
+            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                if retries >= MAX_RETRIES {
+                    error!("Rate limit retry exceeded: {}", text);
+                    return Err(anyhow!("Rate limit retry exceeded"));
+                }
+
+                // Parse retry_after
+                let retry_after = if let Ok(json) = serde_json::from_str::<Value>(&text) {
+                    json.get("retry_after").and_then(|v| v.as_f64()).unwrap_or(1.0)
+                } else {
+                    1.0
+                };
+
+                warn!("Rate limited (429). Retrying after {:.2}s... (Attempt {}/{})", retry_after, retries + 1, MAX_RETRIES);
+                sleep(Duration::from_secs_f64(retry_after)).await;
+                retries += 1;
+                continue;
+            }
+
+            return Err(anyhow!("Failed to send command: {} - {}", status, text));
         }
-
-        Ok(())
     }
 
     pub async fn interact_component(&self, guild_id: &str, channel_id: &str, message_id: &str, custom_id: &str, component_type: Option<u8>, values: Option<Vec<String>>) -> Result<()> {
@@ -214,17 +235,42 @@ impl DiscordClient {
             "session_id": "random_session_id_placeholder"
         });
 
-        let res = self.client.post(url)
-            .header("Authorization", &self.token)
-            .json(&payload)
-            .send()
-            .await?;
+        let mut retries = 0;
+        const MAX_RETRIES: u32 = 3;
 
-        if !res.status().is_success() {
-             let status = res.status();
-             let text = res.text().await?;
-             return Err(anyhow!("Failed to interact component: {} - {}", status, text));
+        loop {
+            let res = self.client.post(url)
+                .header("Authorization", &self.token)
+                .json(&payload)
+                .send()
+                .await?;
+
+            if res.status().is_success() {
+                return Ok(());
+            }
+
+            let status = res.status();
+            let text = res.text().await?;
+
+            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                if retries >= MAX_RETRIES {
+                    error!("Component interaction rate limit retry exceeded: {}", text);
+                    return Err(anyhow!("Rate limit retry exceeded"));
+                }
+
+                let retry_after = if let Ok(json) = serde_json::from_str::<Value>(&text) {
+                    json.get("retry_after").and_then(|v| v.as_f64()).unwrap_or(1.0)
+                } else {
+                    1.0
+                };
+
+                warn!("Component interaction Rate limited (429). Retrying after {:.2}s... (Attempt {}/{})", retry_after, retries + 1, MAX_RETRIES);
+                sleep(Duration::from_secs_f64(retry_after)).await;
+                retries += 1;
+                continue;
+            }
+
+            return Err(anyhow!("Failed to interact component: {} - {}", status, text));
         }
-        Ok(())
     }
 }
