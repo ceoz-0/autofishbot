@@ -198,7 +198,7 @@ impl Bot {
                         if let (Some(rod), Some(boat)) = (current_rod, current_boat) {
                             let opt = self.optimizer.lock().await;
 
-                            let current_gps = opt.calculate_metrics(rod, boat, current_biome, &profile_data);
+                            let current_gps = opt.calculate_metrics(rod, boat, current_biome, &profile_data, &crate::engine::optimizer::StatOverrides::default());
                             let recs = opt.solve_next_move(rod, boat, current_biome, &profile_data, current_balance);
 
                             if let Some(best) = recs.first() {
